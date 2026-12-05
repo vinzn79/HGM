@@ -70,7 +70,7 @@ function screenSignIn(err) {
     <p>Upload your lab reports and see how each health measure changes over the years.</p>
     <button class="btn primary big" id="gbtn"><span class="g">G</span> Sign in with Google</button>
     ${err ? `<p class="err">${esc(err)}</p>` : ''}
-    <p class="small muted">Your reports stay on your own phone or laptop. Only invited family and friends can use this app.</p>
+    <p class="small muted">Your reports stay on your own phone or laptop.</p>
   </div>`;
   document.getElementById('gbtn').onclick = () => api.signIn().catch(e => screenSignIn(e.message));
 }
