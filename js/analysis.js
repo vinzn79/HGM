@@ -16,7 +16,7 @@ export function buildSeries(results, sex) {
   }
   const out = [];
   for (const [key, pts] of map) {
-    pts.sort((a, b) => a.date.localeCompare(b.date));
+    pts.sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
     // mark points where the lab or method changed from the previous report
     pts.forEach((p, i) => {
       const prev = pts[i - 1];

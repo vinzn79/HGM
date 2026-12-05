@@ -11,15 +11,19 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const today = () => new Date().toISOString().slice(0, 10);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const niceDate = d => { if (!d) return ''; const x = new Date(d); return `${x.getDate()} ${MONTHS[x.getMonth()]} ${x.getFullYear()}`; };
+const niceTime = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const niceDT = (d, t) => niceDate(d) + (t ? ', ' + niceTime(t) : '');
+const niceStamp = iso => { if (!iso) return ''; const x = new Date(iso); return niceDate(iso) + ', ' + niceTime(`${x.getHours()}:${x.getMinutes()}`); };
 
 const S = {
   user: null, access: null, profiles: [], profileId: localStorage.getItem('ht.profile'),
-  view: localStorage.getItem('ht.view') || 'std', charts: [], draft: null, installEvt: null,
+  view: localStorage.getItem('ht.view') || 'std', charts: [], add: null, pendingCount: 0, installEvt: null,
 };
 let api = null; // loaded lazily so the app still opens if the config is missing
 
 // ---------- helpers ----------
 function toast(msg, kind = '') {
+  document.querySelectorAll('.toast').forEach(x => x.remove());
   const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.classList.add('show'), 10);
   setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 3500);
@@ -48,8 +52,9 @@ function header(title, back) {
   </header>`;
 }
 function nav(active) {
+  const badge = `<b class="pend-badge" ${S.pendingCount ? '' : 'hidden'}>${S.pendingCount || ''}</b>`;
   const i = (k, ic, l) => `<a href="#${k}" class="${active === k ? 'on' : ''}"><span>${ic}</span>${l}</a>`;
-  return `<nav class="bottom">${i('home', '▦', 'Dashboard')}${i('add', '＋', 'Add report')}${i('reports', '🗂', 'Reports')}${i('settings', '⚙', 'Settings')}</nav>`;
+  return `<nav class="bottom">${i('home', '▦', 'Dashboard')}${i('add', '＋', 'Add reports')}${i('reports', '🗂' + badge, 'Reports')}${i('settings', '⚙', 'Settings')}</nav>`;
 }
 function bindShell() {
   const sel = document.getElementById('profileSel');
@@ -122,7 +127,8 @@ async function screenHome() {
     <p>Add your first lab report: a PDF, photo, Word or Excel file. The app reads the values and builds a dashboard for each test category.</p>
     <a class="btn primary" href="#add">＋ Add a report</a></section>` : '';
 
-  $app.innerHTML = header(APP_NAME) + `<main>${installBanner()}${empty}${att}<div class="cat-grid">${cards}</div>${DISCLAIMER}</main>` + nav('home');
+  const pend = S.pendingCount ? `<a class="card pend-card" href="#queue"><b>📥 ${S.pendingCount} upload${S.pendingCount > 1 ? 's' : ''} waiting to be saved</b><span class="small muted">Tap to check and save</span></a>` : '';
+  $app.innerHTML = header(APP_NAME) + `<main>${pend}${installBanner()}${empty}${att}<div class="cat-grid">${cards}</div>${DISCLAIMER}</main>` + nav('home');
   bindShell(); bindInstall();
 }
 
@@ -148,7 +154,7 @@ async function screenCategory(catKey) {
     const tr = s.trend;
     const arrow = tr ? `<span class="trend ${tr.verdict}">${tr.dir === 'up' ? '▲' : tr.dir === 'down' ? '▼' : '▬'} ${tr.dir === 'flat' ? 'steady' : Math.abs(tr.pct).toFixed(0) + '%'}${tr.verdict === 'better' ? ' · better' : tr.verdict === 'worse' ? ' · worse' : ''}</span>` : '<span class="muted small">First reading</span>';
     const rng = t ? (() => { const n = Array.isArray(t.normal) ? t.normal : t.normal[p?.sex] || null; if (!n) return ''; return `Standard range: ${n[0] == null ? '< ' + n[1] : n[1] == null ? '≥ ' + n[0] : n[0] + '–' + n[1]} ${t.std}`; })() : 'Not in catalogue — compared with each lab\'s own range';
-    const rows = s.points.slice().reverse().map(pt => `<tr><td>${niceDate(pt.date)}</td><td>${fmt(pt.value)} ${esc(pt.unit || '')}${pt.std != null && t && (pt.unit || '') !== t.std ? `<br><span class="muted small">= ${fmt(pt.std, t.dec)} ${t.std}</span>` : ''}</td><td>${pt.refLow ?? ''}${pt.refLow != null || pt.refHigh != null ? '–' : ''}${pt.refHigh ?? ''}</td><td>${esc(pt.lab || '')}${pt.labChanged ? ' <span title="Different lab/method">▲</span>' : ''}</td><td>${pill(pointStatus(pt))}</td></tr>`).join('');
+    const rows = s.points.slice().reverse().map(pt => `<tr><td>${niceDT(pt.date, pt.time)}</td><td>${fmt(pt.value)} ${esc(pt.unit || '')}${pt.std != null && t && (pt.unit || '') !== t.std ? `<br><span class="muted small">= ${fmt(pt.std, t.dec)} ${t.std}</span>` : ''}</td><td>${pt.refLow ?? ''}${pt.refLow != null || pt.refHigh != null ? '–' : ''}${pt.refHigh ?? ''}</td><td>${esc(pt.lab || '')}${pt.labChanged ? ' <span title="Different lab/method">▲</span>' : ''}</td><td>${pill(pointStatus(pt))}</td></tr>`).join('');
     return `<section class="card test">
       <div class="test-head"><div><h3>${esc(s.name)}</h3><p class="muted small">${rng}</p></div>
         <div class="latest"><div class="val">${val}</div>${pill(st)}</div></div>
@@ -192,47 +198,146 @@ async function screenCategory(catKey) {
 }
 
 // ---------- add report ----------
+// Every upload is saved on this device straight away (store "pending"), then read one by one.
+// Each pending item becomes one saved report once its values are checked.
+const FILE_ICON = { pdf: '📄', image: '🖼', docx: '📝', sheet: '📊' };
+let processing = false;
+
+async function pendingList() { return (await db.all('pending')).sort((a, b) => a.createdAt.localeCompare(b.createdAt)); }
+async function refreshPendingCount() {
+  S.pendingCount = (await db.all('pending')).length;
+  document.querySelectorAll('.pend-badge').forEach(b => { b.textContent = S.pendingCount || ''; b.hidden = !S.pendingCount; });
+}
+
+async function processQueue() {
+  if (processing || !api) return;
+  processing = true;
+  try {
+    for (;;) {
+      const next = (await pendingList()).find(x => x.status === 'new');
+      if (!next) break;
+      next.status = 'reading'; next.error = '';
+      await db.put('pending', next); onQueueChange();
+      let stop = false;
+      try {
+        const files = next.files.map(f => new File([f.blob], f.name, { type: f.type }));
+        const res = await api.extractReport(await prepareForAI(files));
+        next.ai = res;
+        next.rows = (res.results || []).map(aiRowToRow);
+        if (!next.date && res.report_date) next.date = res.report_date;
+        if (!next.time && res.report_time) next.time = res.report_time;
+        if (!next.lab && res.lab_name) next.lab = res.lab_name;
+        next.status = next.rows.length ? 'ready' : 'error';
+        if (!next.rows.length) next.error = 'No test values were found in this file.';
+      } catch (e) {
+        next.status = 'error'; next.error = e.message || 'Could not read this report.';
+        // Stop the queue for problems that will affect every file (limit reached, offline, key problems).
+        stop = /limit|sign in|key|credit|busy|Failed to fetch|network/i.test(next.error);
+      }
+      await db.put('pending', next); onQueueChange();
+      if (stop) break;
+    }
+  } finally { processing = false; onQueueChange(); }
+}
+function onQueueChange() {
+  refreshPendingCount();
+  if (location.hash === '#queue') screenQueue();
+}
+
 function screenAdd() {
-  const d = S.draft || (S.draft = { files: [], date: '', lab: '', profileId: profile()?.id });
-  const fl = d.files.map((f, i) => `<li>${{ pdf: '📄', image: '🖼', docx: '📝', sheet: '📊' }[kindOf(f)] || '📎'} ${esc(f.name)} <span class="muted small">${(f.size / 1024 / 1024).toFixed(1)} MB</span> <button class="link" data-rm="${i}">Remove</button></li>`).join('');
+  const d = S.add || (S.add = { files: [], date: '', lab: '', profileId: profile()?.id, separate: true });
+  const n = d.files.length;
+  const reportsCount = n === 0 ? 0 : d.separate ? n : 1;
+  const fl = d.files.map((f, i) => `<li>${FILE_ICON[kindOf(f)] || '📎'} ${esc(f.name)} <span class="muted small">${(f.size / 1024 / 1024).toFixed(1)} MB</span> <button class="link" data-rm="${i}">Remove</button></li>`).join('');
   const people = S.profiles.map(p => `<option value="${p.id}" ${p.id === d.profileId ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
-  $app.innerHTML = header('Add report') + `<main><section class="card">
-    <h2>1. Report file</h2>
-    <p class="muted small">PDF, Word (.docx), Excel, or photos. Several photos of one report can be added together.</p>
+  $app.innerHTML = header('Add reports') + `<main><section class="card">
+    <h2>1. Report files</h2>
+    <p class="muted small">PDF, Word (.docx), Excel or photos. Add one report or many at once — you can keep adding more.</p>
     <label class="drop"><input type="file" id="file" multiple accept=".pdf,.docx,.xlsx,.xls,.csv,image/*">
       <span>📎 Choose files or take a photo</span></label>
     <ul class="files">${fl}</ul>
+    ${n > 1 ? `<div class="choice">
+      <label class="chk"><input type="radio" name="sep" value="1" ${d.separate ? 'checked' : ''}> Each file is a <b>separate report</b> (${n} reports)</label>
+      <label class="chk"><input type="radio" name="sep" value="0" ${d.separate ? '' : 'checked'}> These files are <b>pages of one report</b></label></div>` : ''}
     <div class="tip"><b>📷 For accurate results, upload clear reports</b>
       <ul><li>The original PDF from the lab works best.</li>
       <li>For photos: good light, page flat, whole page in frame, no blur, glare or shadows.</li>
       <li>Blurry, cropped or handwritten reports may be misread. Always check each value before saving.</li></ul></div>
     <h2>2. Report details</h2>
-    <label>Whose report<select id="who">${people}</select></label>
-    <label>Date of report (sample collection date)<input type="date" id="date" max="${today()}" value="${esc(d.date)}"></label>
+    <label>Whose report${reportsCount > 1 ? 's' : ''}<select id="who">${people}</select></label>
+    <label>Date of report<input type="date" id="date" max="${today()}" value="${esc(d.date)}"></label>
     <label>Hospital or lab name<input type="text" id="lab" list="labs" placeholder="e.g. Apollo Diagnostics, Thyrocare" value="${esc(d.lab)}"></label>
+    <p class="muted small">${reportsCount > 1 ? 'Leave date and lab blank to read them from each report — every report keeps its own date and lab.' : 'Leave blank to read them from the report. You can correct them before saving.'}</p>
     <datalist id="labs">${(JSON.parse(localStorage.getItem('ht.labs') || '[]')).map(l => `<option value="${esc(l)}">`).join('')}</datalist>
-    <button class="btn primary big" id="read" ${d.files.length ? '' : 'disabled'}>✨ Read report</button>
+    <button class="btn primary big" id="read" ${n ? '' : 'disabled'}>⬆ Upload & read ${reportsCount > 1 ? reportsCount + ' reports' : 'report'}</button>
     <button class="btn ghost" id="manual">Enter values by hand instead</button>
-    <p class="muted small">The file is sent securely to the AI only to read the values; nothing is stored on the server. You'll check every value before saving.</p>
+    <p class="muted small">Files are saved on this device as soon as you upload them. Each one is sent securely to the AI only to read the values; nothing is stored on the server.</p>
   </section></main>` + nav('add');
   bindShell();
   const sync = () => { d.date = document.getElementById('date').value; d.lab = document.getElementById('lab').value.trim(); d.profileId = document.getElementById('who').value; };
   document.getElementById('file').onchange = e => { sync(); d.files.push(...e.target.files); screenAdd(); };
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { sync(); d.files.splice(+b.dataset.rm, 1); screenAdd(); });
-  document.getElementById('manual').onclick = () => { sync(); d.rows = [blankRow()]; d.ai = null; location.hash = 'review'; };
+  document.querySelectorAll('input[name=sep]').forEach(r => r.onchange = () => { sync(); d.separate = r.value === '1'; screenAdd(); });
+  document.getElementById('manual').onclick = async () => {
+    sync();
+    const item = { id: uid(), profileId: d.profileId, files: [], date: d.date, time: '', lab: d.lab, status: 'ready', rows: [blankRow()], createdAt: new Date().toISOString(), manual: true };
+    await db.put('pending', item); S.add = null; location.hash = 'review=' + item.id;
+  };
   document.getElementById('read').onclick = async () => {
     sync();
-    screenLoading('Reading your report… this can take up to a minute.');
-    try {
-      const payload = await prepareForAI(d.files);
-      const res = await api.extractReport(payload);
-      d.ai = res;
-      d.rows = (res.results || []).map(aiRowToRow);
-      if (!d.date && res.report_date) d.date = res.report_date;
-      if (!d.lab && res.lab_name) d.lab = res.lab_name;
-      if (!d.rows.length) toast('No test values were found. You can add them by hand.', 'warn');
-      location.hash = 'review';
-    } catch (e) { screenAdd(); toast(e.message || 'Could not read the report', 'bad'); }
+    const asFile = f => ({ name: f.name, type: f.type || 'application/octet-stream', blob: f });
+    const groups = d.separate ? d.files.map(f => [f]) : [d.files];
+    const now = Date.now();
+    const items = groups.map((g, i) => ({ id: uid(), profileId: d.profileId, files: g.map(asFile), date: d.date, time: '', lab: d.lab,
+      status: 'new', rows: [], createdAt: new Date(now + i).toISOString() }));
+    await db.putMany('pending', items);
+    S.add = null;
+    toast(`${items.length} report${items.length > 1 ? 's' : ''} saved on this device — reading now`, 'ok');
+    location.hash = 'queue';
+    processQueue();
+  };
+}
+
+async function screenQueue() {
+  const items = await pendingList();
+  const who = id => S.profiles.find(p => p.id === id)?.name || '';
+  const ready = items.filter(x => x.status === 'ready');
+  const readyOk = ready.filter(x => x.date && x.lab && x.rows.some(r => r.include));
+  const busy = items.some(x => x.status === 'new' || x.status === 'reading');
+  const statusTxt = { new: '⏳ Waiting to be read', reading: '🔄 Reading…', ready: '✅ Ready to check', error: '⚠️ Could not read' };
+  const cards = items.map(x => {
+    const n = x.rows.filter(r => r.include).length;
+    return `<li class="q-item st-${x.status}">
+      <div class="q-main"><b>${statusTxt[x.status] || x.status}</b>${x.reportId ? ' <span class="pill muted">Editing saved report</span>' : ''}
+        <div class="small">👤 ${esc(who(x.profileId))} · 🏥 ${x.lab ? esc(x.lab) : '<span class="err">lab not found</span>'} · 📅 ${x.date ? niceDT(x.date, x.time) : '<span class="err">date not found</span>'}</div>
+        <div class="muted small">${x.files.length ? x.files.map(f => (FILE_ICON[kindOf(f)] || '📎') + ' ' + esc(f.name)).join(', ') : 'Entered by hand'}${x.status === 'ready' ? ` · ${n} values` : ''}</div>
+        ${x.error ? `<div class="err small">${esc(x.error)}</div>` : ''}</div>
+      <div class="rep-act">
+        ${x.status === 'ready' ? `<a class="btn primary small-btn" href="#review=${x.id}">Check & save</a>` : ''}
+        ${x.status === 'error' ? `<button class="link" data-retry="${x.id}">Try again</button><button class="link" data-hand="${x.id}">Enter by hand</button>` : ''}
+        ${x.status !== 'reading' ? `<button class="link danger" data-discard="${x.id}">Discard</button>` : ''}
+      </div></li>`;
+  }).join('');
+  $app.innerHTML = header('Uploads') + `<main>
+    <section class="card"><h2>Uploaded reports</h2>
+      ${items.length ? `<p class="muted small">Every upload is kept on this device until you save or discard it. Reports are read one at a time${busy ? ' — you can leave this screen, reading continues while the app is open' : ''}.</p>
+      <ul class="queue">${cards}</ul>` : '<p class="muted">Nothing waiting. All your uploads have been saved.</p>'}
+      ${readyOk.length > 1 ? `<button class="btn primary big" id="saveAll">Save all ${readyOk.length} ready reports</button>
+        <p class="muted small">Saves the values as read. You can still edit any report later from Reports.</p>` : ''}
+      <a class="btn ghost" href="#add">＋ Upload more reports</a>
+    </section></main>` + nav('reports');
+  bindShell();
+  const get = id => items.find(x => x.id === id);
+  document.querySelectorAll('[data-retry]').forEach(b => b.onclick = async () => { const x = get(b.dataset.retry); x.status = 'new'; x.error = ''; await db.put('pending', x); onQueueChange(); processQueue(); });
+  document.querySelectorAll('[data-hand]').forEach(b => b.onclick = async () => { const x = get(b.dataset.hand); x.status = 'ready'; x.error = ''; if (!x.rows.length) x.rows = [blankRow()]; await db.put('pending', x); location.hash = 'review=' + x.id; });
+  document.querySelectorAll('[data-discard]').forEach(b => b.onclick = async () => {
+    if (!confirm('Discard this upload? The file will be removed from this device.')) return;
+    await db.del('pending', b.dataset.discard); onQueueChange();
+  });
+  const sa = document.getElementById('saveAll');
+  if (sa) sa.onclick = async () => {
+    let n = 0; for (const x of readyOk) { if (await saveItem(x)) n++; }
+    toast(`Saved ${n} reports`, 'ok'); onQueueChange();
   };
 }
 
@@ -247,7 +352,7 @@ function aiRowToRow(r) {
 }
 
 function testOptions(sel) {
-  return `<option value="">Other (keep name from report)</option>` + CATEGORIES.filter(c => c.key !== 'other' || TESTS.some(t => t.cat === 'other')).map(c =>
+  return `<option value="">Other (keep name from report)</option>` + CATEGORIES.map(c =>
     `<optgroup label="${c.name}">${TESTS.filter(t => t.cat === c.key).map(t => `<option value="${t.key}" ${t.key === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>`).join('');
 }
 
@@ -268,14 +373,37 @@ function rowCheck(r, sex) {
   return bits.join(' ');
 }
 
-function screenReview() {
-  const d = S.draft;
-  if (!d || !d.rows) return (location.hash = 'add');
+// Turn a checked pending item into a saved report + results. Returns false if something required is missing.
+async function saveItem(x) {
+  if (!x.date || !x.lab) return false;
+  const keep = x.rows.filter(r => r.include && r.value !== '' && !isNaN(Number(r.value)) && (r.testKey || String(r.name).trim()));
+  if (!keep.length) return false;
+  const reportId = x.reportId || uid();
+  const report = { id: reportId, profileId: x.profileId, date: x.date, time: x.time || '', lab: x.lab, files: x.files,
+    createdAt: x.reportCreatedAt || x.createdAt, updatedAt: x.reportId ? new Date().toISOString() : undefined };
+  const num = v => (v === '' || v == null ? null : Number(v));
+  const results = keep.map(r => ({ id: uid(), reportId, profileId: x.profileId, date: x.date, time: x.time || '', lab: x.lab, testKey: r.testKey || null,
+    name: r.testKey ? TEST_BY_KEY[r.testKey].name : String(r.name).trim(), nameOnReport: r.name, value: Number(r.value), unit: String(r.unit || '').trim(),
+    refLow: num(r.refLow), refHigh: num(r.refHigh), method: r.method || '' }));
+  if (x.reportId) { const old = await db.byIndex('results', 'reportId', x.reportId); await Promise.all(old.map(o => db.del('results', o.id))); }
+  await db.saveReport(report, results);
+  await db.del('pending', x.id);
+  const labs = new Set(JSON.parse(localStorage.getItem('ht.labs') || '[]')); labs.add(x.lab);
+  localStorage.setItem('ht.labs', JSON.stringify([...labs].slice(-30)));
+  return results.length;
+}
+
+async function screenReview(id) {
+  const d = await db.get('pending', id);
+  if (!d) return (location.hash = 'queue');
   const p = S.profiles.find(x => x.id === d.profileId) || profile();
+  const ready = (await pendingList()).filter(x => x.status === 'ready');
+  const pos = ready.findIndex(x => x.id === id) + 1;
   const ai = d.ai;
+  const persist = () => db.put('pending', d);
   const notes = [];
   if (ai?.patient_name) notes.push(`Name on report: <b>${esc(ai.patient_name)}</b>. Saving to <b>${esc(p.name)}</b>'s records.`);
-  if (ai?.report_date && d.date && ai.report_date !== d.date) notes.push(`The report seems to be dated <b>${niceDate(ai.report_date)}</b>, but you entered ${niceDate(d.date)}. <button class="link" id="useAiDate">Use report date</button>`);
+  if (ai?.report_date && d.date && ai.report_date !== d.date) notes.push(`The report seems to be dated <b>${niceDate(ai.report_date)}</b>, but ${niceDate(d.date)} was entered. <button class="link" id="useAiDate">Use report date</button>`);
   if (ai?.notes) notes.push(esc(ai.notes));
   const rows = d.rows.map((r, i) => `<div class="rv ${r.include ? '' : 'off'}" data-i="${i}">
     <div class="rv-top"><label class="chk"><input type="checkbox" data-f="include" ${r.include ? 'checked' : ''}> Save</label>
@@ -290,18 +418,24 @@ function screenReview() {
     </div>
     <div class="rv-check" id="rc${i}">${rowCheck(r, p.sex)}</div>
   </div>`).join('');
-  $app.innerHTML = header('Check values', '#add') + `<main>
-    <section class="card"><h2>${esc(p.name)} · ${niceDate(d.date) || '<span class="err">date missing</span>'} · ${esc(d.lab) || '<span class="err">lab missing</span>'}</h2>
+  $app.innerHTML = header(ready.length > 1 && pos ? `Check report ${pos} of ${ready.length}` : 'Check values', '#queue') + `<main>
+    <section class="card"><h2>${esc(p.name)} · ${d.date ? niceDT(d.date, d.time) : '<span class="err">date missing</span>'} · ${esc(d.lab) || '<span class="err">lab missing</span>'}</h2>
+    ${d.files.length ? `<p class="small">${d.files.map((f, i) => `<button class="link" data-file="${i}">${FILE_ICON[kindOf(f)] || '📎'} ${esc(f.name)}</button>`).join(' ')}</p>` : ''}
     ${notes.map(n => `<p class="note">${n}</p>`).join('')}
     <p class="muted small">Compare each value with the report. Fix anything misread, untick lines you don't want, then save.</p></section>
     ${rows}
     <button class="btn ghost" id="addRow">＋ Add another value</button>
     <section class="card sticky-save">
       <label>Date of report<input type="date" id="rdate" max="${today()}" value="${esc(d.date)}"></label>
-      <label>Hospital or lab<input id="rlab" value="${esc(d.lab)}"></label>
-      <button class="btn primary big" id="save">Save ${d.rows.filter(r => r.include).length} values</button>
-    </section></main>` + nav('add');
+      <label>Hospital or lab<input id="rlab" list="labs" value="${esc(d.lab)}"></label>
+      <datalist id="labs">${(JSON.parse(localStorage.getItem('ht.labs') || '[]')).map(l => `<option value="${esc(l)}">`).join('')}</datalist>
+      <button class="btn primary big" id="save">Save ${d.rows.filter(r => r.include).length} values${ready.length > pos && pos ? ' & check next' : ''}</button>
+    </section></main>` + nav('reports');
   bindShell();
+  document.querySelectorAll('[data-file]').forEach(b => b.onclick = () => { const f = d.files[+b.dataset.file]; window.open(URL.createObjectURL(f.blob), '_blank'); });
+  const keepDates = () => { d.date = document.getElementById('rdate').value; d.lab = document.getElementById('rlab').value.trim(); };
+  document.getElementById('rdate').onchange = () => { keepDates(); persist(); };
+  document.getElementById('rlab').onchange = () => { keepDates(); persist(); };
   document.querySelectorAll('.rv').forEach(el => {
     const i = +el.dataset.i;
     el.querySelectorAll('[data-f]').forEach(inp => {
@@ -309,47 +443,45 @@ function screenReview() {
       const ev = inp.type === 'checkbox' || inp.tagName === 'SELECT' ? 'change' : 'input';
       inp.addEventListener(ev, () => {
         d.rows[i][f] = inp.type === 'checkbox' ? inp.checked : inp.value;
-        if (f === 'testKey' || f === 'include') { keepDates(); screenReview(); return; }
+        if (f === 'testKey' || f === 'include') { keepDates(); persist().then(() => screenReview(id)); return; }
         document.getElementById('rc' + i).innerHTML = rowCheck(d.rows[i], p.sex);
       });
+      if (ev === 'input') inp.addEventListener('change', persist);
     });
   });
-  const keepDates = () => { d.date = document.getElementById('rdate').value; d.lab = document.getElementById('rlab').value.trim(); };
-  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { keepDates(); d.rows.splice(+b.dataset.del, 1); screenReview(); });
-  document.getElementById('addRow').onclick = () => { keepDates(); d.rows.push(blankRow()); screenReview(); };
-  const ua = document.getElementById('useAiDate'); if (ua) ua.onclick = () => { d.date = ai.report_date; screenReview(); };
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { keepDates(); d.rows.splice(+b.dataset.del, 1); await persist(); screenReview(id); });
+  document.getElementById('addRow').onclick = async () => { keepDates(); d.rows.push(blankRow()); await persist(); screenReview(id); };
+  const ua = document.getElementById('useAiDate'); if (ua) ua.onclick = async () => { d.date = ai.report_date; await persist(); screenReview(id); };
   document.getElementById('save').onclick = async () => {
     keepDates();
     if (!d.date) return toast('Please enter the date of the report', 'bad');
     if (!d.lab) return toast('Please enter the hospital or lab name', 'bad');
-    const keep = d.rows.filter(r => r.include && r.value !== '' && !isNaN(Number(r.value)) && (r.testKey || r.name.trim()));
-    if (!keep.length) return toast('No values to save', 'bad');
-    const reportId = d.reportId || uid();
-    const report = { id: reportId, profileId: p.id, date: d.date, lab: d.lab, createdAt: d.createdAt || new Date().toISOString(),
-      files: d.existingFiles || d.files.map(f => ({ name: f.name, type: f.type || 'application/octet-stream', blob: f })) };
-    const num = v => (v === '' || v == null ? null : Number(v));
-    const results = keep.map(r => ({ id: uid(), reportId, profileId: p.id, date: d.date, lab: d.lab, testKey: r.testKey || null,
-      name: r.testKey ? TEST_BY_KEY[r.testKey].name : r.name.trim(), nameOnReport: r.name, value: Number(r.value), unit: r.unit.trim(),
-      refLow: num(r.refLow), refHigh: num(r.refHigh), method: r.method || '' }));
-    if (d.reportId) { const old = await db.byIndex('results', 'reportId', d.reportId); await Promise.all(old.map(o => db.del('results', o.id))); }
-    await db.saveReport(report, results);
-    const labs = new Set(JSON.parse(localStorage.getItem('ht.labs') || '[]')); labs.add(d.lab);
-    localStorage.setItem('ht.labs', JSON.stringify([...labs].slice(-30)));
-    S.profileId = p.id; localStorage.setItem('ht.profile', p.id);
-    S.draft = null; toast(`Saved ${results.length} values`, 'ok'); location.hash = 'home';
+    const n = await saveItem(d);
+    if (!n) return toast('No values to save', 'bad');
+    S.profileId = d.profileId; localStorage.setItem('ht.profile', d.profileId);
+    toast(`Saved ${n} values · ${d.lab} · ${niceDate(d.date)}`, 'ok');
+    await refreshPendingCount();
+    const next = (await pendingList()).find(x => x.status === 'ready');
+    location.hash = next ? 'review=' + next.id : (S.pendingCount ? 'queue' : 'home');
   };
 }
 
 // ---------- reports list ----------
 async function screenReports() {
   const p = profile();
-  const reps = p ? (await db.byIndex('reports', 'profileId', p.id)).sort((a, b) => b.date.localeCompare(a.date)) : [];
+  const reps = p ? (await db.byIndex('reports', 'profileId', p.id)).sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || ''))) : [];
   const res = p ? await db.byIndex('results', 'profileId', p.id) : [];
+  const pending = await pendingList();
   const count = id => res.filter(r => r.reportId === id).length;
-  const list = reps.map(r => `<li class="rep"><div><b>${niceDate(r.date)}</b> · ${esc(r.lab)}<br><span class="muted small">${count(r.id)} values${r.files?.length ? ' · ' + r.files.length + ' file' + (r.files.length > 1 ? 's' : '') : ''}</span></div>
-    <div class="rep-act">${r.files?.length ? `<button class="link" data-open="${r.id}">View</button>` : ''}<button class="link" data-edit="${r.id}">Edit</button><button class="link danger" data-delr="${r.id}">Delete</button></div></li>`).join('');
-  $app.innerHTML = header('Reports') + `<main><section class="card"><h2>${esc(p?.name || '')}'s reports</h2>
-    ${reps.length ? `<ul class="reps">${list}</ul>` : '<p class="muted">No reports yet.</p>'}<a class="btn primary" href="#add">＋ Add a report</a></section></main>` + nav('reports');
+  const list = reps.map(r => `<li class="rep"><div class="rep-main"><b>🏥 ${esc(r.lab)}</b>
+      <div class="small">📅 Report date: ${niceDT(r.date, r.time)}</div>
+      <div class="muted small">⬆ Uploaded: ${niceStamp(r.createdAt)}${r.updatedAt ? ` · Edited: ${niceStamp(r.updatedAt)}` : ''}</div>
+      <div class="muted small">${count(r.id)} value${count(r.id) === 1 ? '' : 's'} · ${r.files?.length ? r.files.map(f => (FILE_ICON[kindOf(f)] || '📎') + ' ' + esc(f.name)).join(', ') : 'Entered by hand (no file)'}</div></div>
+    <div class="rep-act">${r.files?.length ? `<button class="link" data-open="${r.id}">View original</button>` : ''}<button class="link" data-edit="${r.id}">Edit</button><button class="link danger" data-delr="${r.id}">Delete</button></div></li>`).join('');
+  $app.innerHTML = header('Reports') + `<main>
+    ${pending.length ? `<a class="card pend-card" href="#queue"><b>📥 ${pending.length} upload${pending.length > 1 ? 's' : ''} waiting</b><span class="small muted">${pending.filter(x => x.status === 'ready').length} ready to check · tap to open</span></a>` : ''}
+    <section class="card"><h2>${esc(p?.name || '')}'s saved reports (${reps.length})</h2>
+    ${reps.length ? `<ul class="reps">${list}</ul>` : '<p class="muted">No reports yet.</p>'}<a class="btn primary" href="#add">＋ Add reports</a></section></main>` + nav('reports');
   bindShell();
   document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
     const r = reps.find(x => x.id === b.dataset.open);
@@ -359,11 +491,12 @@ async function screenReports() {
     if (!confirm('Delete this report and all its values from this device?')) return;
     await db.deleteReport(b.dataset.delr); toast('Report deleted'); screenReports();
   });
-  document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-edit]').forEach(b => b.onclick = async () => {
     const r = reps.find(x => x.id === b.dataset.edit);
     const rows = res.filter(x => x.reportId === r.id).map(x => ({ include: true, testKey: x.testKey || '', name: x.nameOnReport || x.name, value: x.value, unit: x.unit, refLow: x.refLow ?? '', refHigh: x.refHigh ?? '', method: x.method }));
-    S.draft = { reportId: r.id, createdAt: r.createdAt, existingFiles: r.files, files: [], date: r.date, lab: r.lab, profileId: r.profileId, rows };
-    location.hash = 'review';
+    const item = { id: uid(), reportId: r.id, reportCreatedAt: r.createdAt, profileId: r.profileId, files: r.files || [], date: r.date, time: r.time || '', lab: r.lab,
+      status: 'ready', rows, createdAt: new Date().toISOString() };
+    await db.put('pending', item); location.hash = 'review=' + item.id;
   });
 }
 
@@ -478,12 +611,15 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.inst
 // ---------- router ----------
 async function route() {
   destroyCharts();
+  S.pendingCount = (await db.all('pending')).length;
   if (!S.profiles.length) return firstProfile();
   const h = location.hash.replace('#', '') || 'home';
   window.scrollTo(0, 0);
   if (h.startsWith('cat=')) return screenCategory(h.slice(4));
   if (h === 'add') return screenAdd();
-  if (h === 'review') return screenReview();
+  if (h.startsWith('review=')) return screenReview(h.slice(7));
+  if (h === 'review') return (location.hash = 'queue');
+  if (h === 'queue') return screenQueue();
   if (h === 'reports') return screenReports();
   if (h === 'settings') return screenSettings();
   if (h === 'access') return screenAccess();
@@ -520,7 +656,10 @@ async function start() {
   if (S.profiles.length && !S.profiles.find(p => p.id === S.profileId)) S.profileId = S.profiles[0].id;
   // remove the ?code=… left by the Google sign-in redirect
   if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+  for (const x of await db.all('pending')) if (x.status === 'reading') { x.status = 'new'; await db.put('pending', x); }
+  await refreshPendingCount();
   route();
+  processQueue();
   api.supa.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.reload(); });
 }
 

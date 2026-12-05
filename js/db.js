@@ -1,20 +1,24 @@
 // Local storage on this device (IndexedDB). Nothing here is sent to any server.
 const DB_NAME = 'health-tracker';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let dbp;
 
 function open() {
   if (dbp) return dbp;
   dbp = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = e => {
       const db = req.result;
-      db.createObjectStore('profiles', { keyPath: 'id' });
-      const rep = db.createObjectStore('reports', { keyPath: 'id' });
-      rep.createIndex('profileId', 'profileId');
-      const res = db.createObjectStore('results', { keyPath: 'id' });
-      res.createIndex('profileId', 'profileId');
-      res.createIndex('reportId', 'reportId');
+      if (e.oldVersion < 1) {
+        db.createObjectStore('profiles', { keyPath: 'id' });
+        const rep = db.createObjectStore('reports', { keyPath: 'id' });
+        rep.createIndex('profileId', 'profileId');
+        const res = db.createObjectStore('results', { keyPath: 'id' });
+        res.createIndex('profileId', 'profileId');
+        res.createIndex('reportId', 'reportId');
+      }
+      // v2: uploads waiting to be read/checked — saved the moment a file is added
+      if (e.oldVersion < 2) db.createObjectStore('pending', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -61,6 +65,8 @@ export const db = {
     });
   },
   async deleteProfile(profileId) {
+    const pend = (await db.all('pending')).filter(x => x.profileId === profileId);
+    pend.forEach(x => db.del('pending', x.id));
     const reports = await db.byIndex('reports', 'profileId', profileId);
     const results = await db.byIndex('results', 'profileId', profileId);
     return tx(['profiles', 'reports', 'results'], 'readwrite', t => {

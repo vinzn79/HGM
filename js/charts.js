@@ -62,7 +62,7 @@ export function drawSeries(canvas, series, mode, sex) {
   }
   const hidden = series.points.length - pts.length;
   const status = p => (mode === 'lab' ? (p.labStatus || 'unknown') : pointStatus(p));
-  const data = pts.map(p => ({ x: new Date(p.date).getTime(), y: valueOf(p), p }));
+  const data = pts.map(p => ({ x: new Date(p.date + 'T' + (p.time || '12:00')).getTime(), y: valueOf(p), p }));
   const xs = data.map(d => d.x);
   const span = xs.length > 1 ? Math.max(...xs) - Math.min(...xs) : 0;
   const pad = Math.max(span * 0.06, 20 * 86400000);
@@ -91,7 +91,7 @@ export function drawSeries(canvas, series, mode, sex) {
         tooltip: {
           displayColors: false,
           callbacks: {
-            title: items => fmtDay(items[0].raw.x),
+            title: items => fmtDay(items[0].raw.x) + (items[0].raw.p.time ? ', ' + items[0].raw.p.time : ''),
             label: item => {
               const p = item.raw.p; const lines = [];
               lines.push(`${fmt(p.value)} ${p.unit || ''}`.trim() + (p.std != null && t && p.unit && p.unit !== t.std ? `  (= ${fmt(p.std, t.dec)} ${t.std})` : ''));

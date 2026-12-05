@@ -150,3 +150,17 @@ th { color: var(--muted); font-weight: 600; }
 .tip ul { margin: 4px 0 0; padding-left: 18px; }
 .tip li { margin: 2px 0; }
 .doc-note { background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; font-size: 13.5px; margin: 0 0 10px; }
+.rep { align-items: flex-start; }
+.rep-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rep-act { flex-direction: column; align-items: flex-end; }
+.choice { background: var(--bg); border-radius: 9px; padding: 8px 10px; margin: 6px 0 10px; display: flex; flex-direction: column; gap: 8px; }
+.choice label { font-size: 14px; }
+.queue { list-style: none; padding: 0; margin: 8px 0; }
+.q-item { display: flex; justify-content: space-between; gap: 8px; padding: 10px; border-radius: 10px; background: var(--bg); margin-bottom: 8px; border-left: 4px solid var(--grid); }
+.q-item.st-ready { border-left-color: var(--ok); } .q-item.st-error { border-left-color: var(--bad); } .q-item.st-reading { border-left-color: var(--pri); }
+.q-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.small-btn { padding: 7px 10px; font-size: 13px; white-space: nowrap; }
+.pend-card { display: flex; flex-direction: column; gap: 2px; border-left: 5px solid var(--pri); color: var(--ink); }
+nav.bottom a span { position: relative; }
+.pend-badge { position: absolute; top: -4px; right: -12px; background: var(--bad); color: #fff; font-size: 10px; font-weight: 700; border-radius: 9px; padding: 1px 5px; line-height: 1.3; }
+.pend-badge[hidden] { display: none; }

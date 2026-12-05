@@ -25,6 +25,7 @@ const TOOL = {
     type: "object",
     properties: {
       report_date: { type: ["string", "null"], description: "Sample collection date (or report date if collection date absent), YYYY-MM-DD" },
+      report_time: { type: ["string", "null"], description: "Sample collection time if printed (else report time), 24-hour HH:MM. Null if no time is printed." },
       lab_name: { type: ["string", "null"], description: "Hospital or laboratory name as printed" },
       patient_name: { type: ["string", "null"] },
       notes: { type: ["string", "null"], description: "Short note on anything unclear (blurry, cut off, multiple dates). Null if none." },
@@ -100,6 +101,8 @@ Rules:
 - Reference range: put numbers in ref_low/ref_high (use null for a missing side, e.g. "< 200" → ref_low null, ref_high 200) and the printed text in ref_text.
   If the range differs by sex/age, choose the one that applies to this patient if stated.
 - report_date: the sample collection date if printed, else the report date, as YYYY-MM-DD (dates in Indian reports are usually DD/MM/YYYY).
+- report_time: the time on that same date, as 24-hour HH:MM (e.g. "08:45"), or null if no time is printed.
+- lab_name: the hospital or laboratory that did the test (not the referring doctor or a collection centre address).
 - Ignore text that is not a test result (doctor notes, interpretation paragraphs, ads).
 
 Known tests:

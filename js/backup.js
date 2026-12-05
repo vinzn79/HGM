@@ -22,14 +22,14 @@ async function deriveKey(pass, salt, iter = ITER) {
 const blobToB64 = blob => blob.arrayBuffer().then(b64);
 
 export async function exportBackup(passphrase) {
-  const [profiles, reports, results] = await Promise.all([db.all('profiles'), db.all('reports'), db.all('results')]);
+  const [profiles, reports, results, pending] = await Promise.all([db.all('profiles'), db.all('reports'), db.all('results'), db.all('pending')]);
   const reps = [];
-  for (const r of reports) {
+  for (const r of [...reports, ...pending.map(x => ({ ...x, __pending: true }))]) {
     const copy = { ...r };
     if (r.files) copy.files = await Promise.all(r.files.map(async f => ({ name: f.name, type: f.type, data: await blobToB64(f.blob) })));
     reps.push(copy);
   }
-  const plain = enc.encode(JSON.stringify({ profiles, reports: reps, results }));
+  const plain = enc.encode(JSON.stringify({ profiles, reports: reps.filter(r => !r.__pending), pending: reps.filter(r => r.__pending).map(({ __pending, ...r }) => r), results }));
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(passphrase, salt);
@@ -46,12 +46,14 @@ export async function importBackup(file, passphrase) {
   try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(j.iv) }, key, unb64(j.data)); }
   catch { throw new Error('Wrong passphrase, or the file is damaged.'); }
   const data = JSON.parse(dec.decode(plain));
-  data.reports.forEach(r => {
+  data.pending = data.pending || [];
+  [...data.reports, ...data.pending].forEach(r => {
     if (r.files) r.files = r.files.map(f => ({ name: f.name, type: f.type, blob: new Blob([unb64(f.data)], { type: f.type }) }));
   });
   // Merge: same ids are overwritten, everything else is kept.
   await db.putMany('profiles', data.profiles);
   await db.putMany('reports', data.reports);
   await db.putMany('results', data.results);
+  if (data.pending.length) await db.putMany('pending', data.pending);
   return { profiles: data.profiles.length, reports: data.reports.length, results: data.results.length };
 }
