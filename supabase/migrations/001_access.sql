@@ -53,3 +53,7 @@ create policy "log own usage if allowed" on public.usage_log
   );
 
 revoke all on public.allowed_emails, public.usage_log from anon;
+
+-- 002: move is_admin() out of the public API (applied as migration move_is_admin_to_private_schema)
+-- create schema private; private.is_admin() with the same body; policies now call private.is_admin();
+-- public.is_admin() dropped.

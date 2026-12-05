@@ -33,7 +33,7 @@ A free, installable web app for tracking lab reports over the years: you upload 
 4. Copy the Client ID and Client Secret into Supabase (step 1.3).
 
 ### 3. GitHub Pages
-Repo → Settings → Pages → Source: *Deploy from a branch* → `main` / root. The app will be live at `https://<username>.github.io/health-tracker/`.
+Repo → Settings → Pages → Source: *Deploy from a branch* → `main` / root. The app will be live at `https://vinzn79.github.io/HGM/`.
 
 ### 4. Invite family
 Open the app, sign in, go to **Settings → Family access**, add their Gmail addresses, and send them the link.
