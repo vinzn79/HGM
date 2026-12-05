@@ -70,7 +70,7 @@ function screenSignIn(err) {
     <p>Upload your lab reports and see how each health measure changes over the years.</p>
     <button class="btn primary big" id="gbtn"><span class="g">G</span> Sign in with Google</button>
     ${err ? `<p class="err">${esc(err)}</p>` : ''}
-    <p class="small muted">Your reports stay on your own phone or laptop.</p>
+    <p class="small muted">Your reports stay on your own phone or laptop. <a href="privacy.html">Privacy policy</a></p>
   </div>`;
   document.getElementById('gbtn').onclick = () => api.signIn().catch(e => screenSignIn(e.message));
 }
@@ -408,7 +408,7 @@ function screenSettings() {
     ${installBanner(true)}
     <section class="card"><h2>Account</h2><p class="small">Signed in as <b>${esc(S.user?.email)}</b></p><button class="btn" id="so">Sign out</button></section>
     <section class="card"><h2>About</h2>
-      <p class="small">Values are converted to standard units and compared with widely used adult reference ranges (e.g. American Diabetes Association for sugar, NCEP for cholesterol, WHO for haemoglobin, Endocrine Society for Vitamin D). Each lab's own printed range is also kept and shown. Ranges for children and pregnancy differ and are not covered.</p>${DISCLAIMER}</section>
+      <p class="small">Values are converted to standard units and compared with widely used adult reference ranges (e.g. American Diabetes Association for sugar, NCEP for cholesterol, WHO for haemoglobin, Endocrine Society for Vitamin D). Each lab's own printed range is also kept and shown. Ranges for children and pregnancy differ and are not covered.</p><p class="small"><a href="privacy.html">Privacy policy</a></p>${DISCLAIMER}</section>
   </main>` + nav('settings');
   bindShell(); bindInstall();
   document.getElementById('addP').onclick = () => editProfile();
