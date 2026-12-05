@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
   // --- read the request ---
   let body: { files?: Array<{ kind: string; name?: string; media_type?: string; data: string }>; known_tests?: Array<{ key: string; name: string; aliases?: string }> };
   try { body = await req.json(); } catch { return json({ error: "Bad request" }, 400); }
-  const files = Array.isArray(body.files) ? body.files.slice(0, 10) : [];
+  const files = Array.isArray(body.files) ? body.files.slice(0, 30) : [];
   if (!files.length) return json({ error: "No file received." }, 400);
   const total = files.reduce((n, f) => n + (f.data?.length ?? 0), 0) * 0.75;
   if (total > MAX_BYTES) return json({ error: "Files are too large (over 30 MB together)." }, 413);
