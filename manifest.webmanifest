@@ -1,6 +1,6 @@
 {
-  "name": "Family Health Tracker",
-  "short_name": "Health",
+  "name": "Health Gate Monitor",
+  "short_name": "HGM",
   "description": "Track lab reports over the years, by test category.",
   "start_url": "./",
   "scope": "./",

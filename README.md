@@ -1,4 +1,4 @@
-# Family Health Tracker
+# Health Gate Monitor
 
 A free, installable web app for tracking lab reports over the years: you upload a report (PDF, Word, Excel or photo) with its date and lab, the AI reads the values, you confirm them, and the app shows a dashboard for each test category with trends and suggestions.
 
@@ -25,7 +25,7 @@ A free, installable web app for tracking lab reports over the years: you upload 
 4. **Redirect URLs:** Authentication → URL Configuration → Site URL = your GitHub Pages address; add the same address under Redirect URLs.
 
 ### 2. Google Cloud (about 10 minutes)
-1. Open console.cloud.google.com → create a project, for example "Family Health Tracker".
+1. Open console.cloud.google.com → create a project, for example "Health Gate Monitor".
 2. APIs & Services → OAuth consent screen → External → app name, your email → publish the app ("In production"). The basic email and profile scopes don't need Google's review.
 3. APIs & Services → Credentials → Create credentials → OAuth client ID → Web application.
    - Authorised JavaScript origins: your GitHub Pages address, for example `https://yourname.github.io`
