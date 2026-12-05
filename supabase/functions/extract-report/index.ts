@@ -110,14 +110,16 @@ ${known}`,
   });
 
   // --- ask Claude ---
-  const ask = (model: string) => fetch("https://api.anthropic.com/v1/messages", {
+  // Some models don't accept a forced tool choice; for those, ask with "auto" and an instruction to use the tool.
+  const ask = (model: string, forced = true) => fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
       model,
       max_tokens: 8000,
+      system: "You extract lab results. Always respond by calling the record_lab_results tool exactly once.",
       tools: [TOOL],
-      tool_choice: { type: "tool", name: TOOL.name },
+      tool_choice: forced ? { type: "tool", name: TOOL.name } : { type: "auto" },
       messages: [{ role: "user", content }],
     }),
   });
@@ -128,9 +130,14 @@ ${known}`,
 
   let tool: { input?: { results?: unknown[] } } | undefined;
   for (const model of MODEL === FALLBACK_MODEL ? [MODEL] : [MODEL, FALLBACK_MODEL]) {
-    const ai = await ask(model);
+    let ai = await ask(model);
+    if (ai.status === 400) {
+      const t0 = await ai.clone().text();
+      if (t0.includes("tool_choice")) ai = await ask(model, false);
+    }
     if (!ai.ok) {
       const t = await ai.text();
+      if (t.includes("password protected")) return json({ error: "This PDF is password-protected. Update the app and enter the PDF password." }, 422);
       console.error("Anthropic error", model, ai.status, t.slice(0, 500));
       if (ai.status === 401 || ai.status === 429 || ai.status === 529 || t.includes("credit")) return json({ error: errMsg(ai.status, t) }, 502);
       continue;

@@ -2,6 +2,7 @@
 // PDFs and images are sent as-is (photos are resized first); Word and Excel are converted to text here,
 // in the browser.
 
+export const isPdfPasswordError = e => e?.name === 'PdfPasswordError';
 const loadScript = src => new Promise((res, rej) => {
   if (document.querySelector(`script[src="${src}"]`)) return res();
   const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src));
@@ -15,6 +16,51 @@ const toB64 = buf => {
 };
 
 export const MAX_FILE_MB = 20;
+
+// ---- Password-protected PDFs ----
+// Many labs lock report PDFs (often with date of birth or mobile number). The AI can't open locked PDFs,
+// so they are unlocked here, on the device, and the pages are sent as images. Passwords never leave the device.
+export class PdfPasswordError extends Error {
+  constructor(file, tried) { super(tried ? `None of the passwords entered opened "${file}".` : `"${file}" is password-protected.`); this.name = 'PdfPasswordError'; }
+}
+let pdfLib;
+async function pdfjs() {
+  if (!pdfLib) {
+    pdfLib = await import('./vendor/pdf.min.mjs');
+    pdfLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
+  }
+  return pdfLib;
+}
+function looksEncrypted(buf) {
+  // The /Encrypt entry sits in the trailer, near the end of the file
+  const bytes = new Uint8Array(buf);
+  const tail = new TextDecoder('latin1').decode(bytes.subarray(Math.max(0, bytes.length - 4096)));
+  if (tail.includes('/Encrypt')) return true;
+  return new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 4096))).includes('/Encrypt');
+}
+async function openPdf(buf, passwords) {
+  const lib = await pdfjs();
+  for (const pw of ['', ...passwords]) {
+    try { return await lib.getDocument({ data: new Uint8Array(buf.slice(0)), password: pw, isEvalSupported: false }).promise; }
+    catch (e) { if (e?.name !== 'PasswordException') throw e; }
+  }
+  return null;
+}
+async function pdfToImages(doc, name, maxPages = 25) {
+  const out = [];
+  for (let i = 1; i <= Math.min(doc.numPages, maxPages); i++) {
+    const page = await doc.getPage(i);
+    const v1 = page.getViewport({ scale: 1 });
+    const scale = Math.min(2.5, 1800 / Math.max(v1.width, v1.height));
+    const vp = page.getViewport({ scale });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+    out.push({ kind: 'image', name: `${name} (page ${i})`, media_type: 'image/jpeg', data: toB64(await blob.arrayBuffer()) });
+  }
+  return out;
+}
 
 export function kindOf(file) {
   const n = file.name.toLowerCase();
@@ -40,12 +86,19 @@ async function imageToJpeg(file, maxSide = 2200) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-export async function prepareForAI(files) {
+export async function prepareForAI(files, passwords = []) {
   const out = [];
   for (const f of files) {
     if (f.size > MAX_FILE_MB * 1024 * 1024) throw new Error(`${f.name} is larger than ${MAX_FILE_MB} MB.`);
     const k = kindOf(f);
-    if (k === 'pdf') out.push({ kind: 'pdf', name: f.name, media_type: 'application/pdf', data: toB64(await f.arrayBuffer()) });
+    if (k === 'pdf') {
+      const buf = await f.arrayBuffer();
+      if (looksEncrypted(buf)) {
+        const doc = await openPdf(buf, passwords);
+        if (!doc) throw new PdfPasswordError(f.name, passwords.length > 0);
+        out.push(...await pdfToImages(doc, f.name));
+      } else out.push({ kind: 'pdf', name: f.name, media_type: 'application/pdf', data: toB64(buf) });
+    }
     else if (k === 'image') out.push({ kind: 'image', name: f.name, media_type: 'image/jpeg', data: await imageToJpeg(f) });
     else if (k === 'docx') {
       await loadScript('js/vendor/mammoth.browser.min.js');

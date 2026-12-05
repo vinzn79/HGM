@@ -3,7 +3,7 @@ import { enrich, parseRange, fmt } from './normalize.js';
 import { buildSeries, seriesByCategory, categorySummary, suggestions, pointStatus } from './analysis.js';
 import { db, uid } from './db.js';
 import { exportBackup, importBackup } from './backup.js';
-import { prepareForAI, kindOf } from './files.js';
+import { prepareForAI, kindOf, isPdfPasswordError } from './files.js';
 import { APP_NAME, SUPABASE_URL } from './config.js';
 
 const $app = document.getElementById('app');
@@ -127,7 +127,7 @@ async function screenHome() {
     <p>Add your first lab report: a PDF, photo, Word or Excel file. The app reads the values and builds a dashboard for each test category.</p>
     <a class="btn primary" href="#add">＋ Add a report</a></section>` : '';
 
-  const pend = S.pendingCount ? `<a class="card pend-card" href="#queue"><b>📥 ${S.pendingCount} upload${S.pendingCount > 1 ? 's' : ''} waiting to be saved</b><span class="small muted">Tap to check and save</span></a>` : '';
+  const pend = S.pendingCount ? `<a class="card pend-card" href="#queue"><b>📥 ${S.pendingCount} upload${S.pendingCount > 1 ? 's' : ''} not yet in your dashboards</b><span class="small muted">Tap to save them and update the charts</span></a>` : '';
   $app.innerHTML = header(APP_NAME) + `<main>${pend}${installBanner()}${empty}${att}<div class="cat-grid">${cards}</div>${DISCLAIMER}</main>` + nav('home');
   bindShell(); bindInstall();
 }
@@ -202,6 +202,7 @@ async function screenCategory(catKey) {
 // Each pending item becomes one saved report once its values are checked.
 const FILE_ICON = { pdf: '📄', image: '🖼', docx: '📝', sheet: '📊' };
 let processing = false;
+const pdfPasswords = []; // in memory only, for this session — never saved
 
 async function pendingList() { return (await db.all('pending')).sort((a, b) => a.createdAt.localeCompare(b.createdAt)); }
 async function refreshPendingCount() {
@@ -221,7 +222,7 @@ async function processQueue() {
       let stop = false;
       try {
         const files = next.files.map(f => new File([f.blob], f.name, { type: f.type }));
-        const res = await api.extractReport(await prepareForAI(files));
+        const res = await api.extractReport(await prepareForAI(files, pdfPasswords));
         next.ai = res;
         next.rows = (res.results || []).map(aiRowToRow);
         if (!next.date && res.report_date) next.date = res.report_date;
@@ -230,6 +231,7 @@ async function processQueue() {
         next.status = next.rows.length ? 'ready' : 'error';
         if (!next.rows.length) next.error = 'No test values were found in this file.';
       } catch (e) {
+        if (isPdfPasswordError(e)) { next.status = 'locked'; next.error = e.message; await db.put('pending', next); onQueueChange(); continue; }
         next.status = 'error'; next.error = e.message || 'Could not read this report.';
         // Stop the queue for problems that will affect every file (limit reached, offline, key problems).
         stop = /limit|sign in|key|credit|busy|Failed to fetch|network/i.test(next.error);
@@ -304,7 +306,8 @@ async function screenQueue() {
   const ready = items.filter(x => x.status === 'ready');
   const readyOk = ready.filter(x => x.date && x.lab && x.rows.some(r => r.include));
   const busy = items.some(x => x.status === 'new' || x.status === 'reading');
-  const statusTxt = { new: '⏳ Waiting to be read', reading: '🔄 Reading…', ready: '✅ Ready to check', error: '⚠️ Could not read' };
+  const statusTxt = { new: '⏳ Waiting to be read', reading: '🔄 Reading…', ready: '✅ Read — ready to save', error: '⚠️ Could not read', locked: '🔒 PDF is password-protected' };
+  const locked = items.filter(x => x.status === 'locked');
   const cards = items.map(x => {
     const n = x.rows.filter(r => r.include).length;
     return `<li class="q-item st-${x.status}">
@@ -314,16 +317,20 @@ async function screenQueue() {
         ${x.error ? `<div class="err small">${esc(x.error)}</div>` : ''}</div>
       <div class="rep-act">
         ${x.status === 'ready' ? `<a class="btn primary small-btn" href="#review=${x.id}">Check & save</a>` : ''}
-        ${x.status === 'error' ? `<button class="link" data-retry="${x.id}">Try again</button><button class="link" data-hand="${x.id}">Enter by hand</button>` : ''}
+        ${x.status === 'error' || x.status === 'locked' ? `<button class="link" data-retry="${x.id}">Try again</button><button class="link" data-hand="${x.id}">Enter by hand</button>` : ''}
         ${x.status !== 'reading' ? `<button class="link danger" data-discard="${x.id}">Discard</button>` : ''}
       </div></li>`;
   }).join('');
   $app.innerHTML = header('Uploads') + `<main>
     <section class="card"><h2>Uploaded reports</h2>
+      ${locked.length ? `<div class="unlock"><b>🔒 ${locked.length} PDF${locked.length > 1 ? 's are' : ' is'} locked with a password</b>
+        <p class="small">Labs often use the patient's <b>date of birth</b> (e.g. 15081979 or 15-08-1979), <b>registered mobile number</b>, or the first letters of the name with the birth year. Check the lab's email or SMS.</p>
+        <div class="row"><input type="password" id="pdfpw" placeholder="PDF password" autocomplete="off"><button class="btn primary" id="unlock">Unlock</button></div>
+        <p class="muted small">The password is used only on this device to open the file. It isn't saved or sent anywhere. One password is tried on all locked reports.</p></div>` : ''}
       ${items.length ? `<p class="muted small">Every upload is kept on this device until you save or discard it. Reports are read one at a time${busy ? ' — you can leave this screen, reading continues while the app is open' : ''}.</p>
       <ul class="queue">${cards}</ul>` : '<p class="muted">Nothing waiting. All your uploads have been saved.</p>'}
-      ${readyOk.length > 1 ? `<button class="btn primary big" id="saveAll">Save all ${readyOk.length} ready reports</button>
-        <p class="muted small">Saves the values as read. You can still edit any report later from Reports.</p>` : ''}
+      ${readyOk.length ? `<button class="btn primary big" id="saveAll">💾 Save ${readyOk.length > 1 ? 'all ' + readyOk.length + ' reports' : 'report'} & update dashboards</button>
+        <p class="muted small">Saves the values as read and adds them to your charts. Prefer to check first? Tap "Check & save" on a report. You can also edit any report later from Reports.</p>` : ''}
       <a class="btn ghost" href="#add">＋ Upload more reports</a>
     </section></main>` + nav('reports');
   bindShell();
@@ -337,7 +344,18 @@ async function screenQueue() {
   const sa = document.getElementById('saveAll');
   if (sa) sa.onclick = async () => {
     let n = 0; for (const x of readyOk) { if (await saveItem(x)) n++; }
-    toast(`Saved ${n} reports`, 'ok'); onQueueChange();
+    toast(`Saved ${n} report${n === 1 ? '' : 's'} — dashboards updated`, 'ok');
+    await refreshPendingCount();
+    location.hash = S.pendingCount ? 'queue' : 'home';
+    if (S.pendingCount) screenQueue();
+  };
+  const ub = document.getElementById('unlock');
+  if (ub) ub.onclick = async () => {
+    const pw = document.getElementById('pdfpw').value;
+    if (!pw) return toast('Enter the PDF password', 'bad');
+    if (!pdfPasswords.includes(pw)) pdfPasswords.push(pw);
+    for (const x of locked) { x.status = 'new'; x.error = ''; await db.put('pending', x); }
+    onQueueChange(); processQueue();
   };
 }
 
