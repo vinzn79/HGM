@@ -149,3 +149,4 @@ th { color: var(--muted); font-weight: 600; }
 .tip { background: var(--warn-bg); border-left: 4px solid var(--warn); border-radius: 9px; padding: 9px 12px; font-size: 13.5px; margin: 4px 0 8px; }
 .tip ul { margin: 4px 0 0; padding-left: 18px; }
 .tip li { margin: 2px 0; }
+.doc-note { background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; font-size: 13.5px; margin: 0 0 10px; }

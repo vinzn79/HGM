@@ -174,7 +174,9 @@ async function screenCategory(catKey) {
     </div>
     <p class="muted small legend">${S.view === 'std' ? 'All values converted to one standard unit. <span class="sw g"></span> normal <span class="sw a"></span> borderline.' : '0% = lab\'s lower limit, 100% = upper limit, so readings from different labs are comparable.'} ▲ = lab or method changed (dashed line).</p>
     ${testCards}
-    <section class="card"><h2>What to do</h2><ul class="sugg">${sugHtml}</ul>${DISCLAIMER}</section>
+    <section class="card"><h2>What to do</h2>
+      <p class="doc-note">⚕️ <b>Check with your doctor first.</b> This is general guidance, not medical advice. Please confirm with your doctor before starting any new diet, exercise, supplement or medicine routine based on it.</p>
+      <ul class="sugg">${sugHtml}</ul>${DISCLAIMER}</section>
   </main>` + nav('home');
   bindShell();
   document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { S.view = b.dataset.v; localStorage.setItem('ht.view', S.view); route(); });

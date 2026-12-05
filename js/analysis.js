@@ -134,7 +134,7 @@ export function suggestions(catKey, series, summary) {
     normal: 'All in range. A routine recheck in about 12 months is usually enough (or as your doctor advises).',
     unknown: 'Some values could not be compared to a standard range — review them with your doctor.',
   }[lvl];
-  if (follow) items.push({ level: 'follow', title: 'Next step', text: follow });
+  if (follow) items.push({ level: 'follow', title: 'Next step', text: follow + ' Confirm with your doctor before starting any new routine based on this advice.' });
 
   if (summary.latestDate) {
     const ageDays = (Date.now() - new Date(summary.latestDate).getTime()) / DAY;

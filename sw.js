@@ -1,6 +1,6 @@
 // Offline support: caches the app itself so dashboards open without internet.
 // Health data is never cached here (it lives in IndexedDB), and server calls always go to the network.
-const VERSION = 'ht-v4';
+const VERSION = 'ht-v5';
 const SHELL = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-192.png',
   'js/app.js', 'js/api.js', 'js/config.js', 'js/catalog.js', 'js/normalize.js', 'js/analysis.js', 'js/charts.js', 'js/db.js', 'js/backup.js', 'js/files.js',
   'js/vendor/chart.js', 'js/vendor/supabase.js'];
