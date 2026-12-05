@@ -57,3 +57,9 @@ revoke all on public.allowed_emails, public.usage_log from anon;
 -- 002: move is_admin() out of the public API (applied as migration move_is_admin_to_private_schema)
 -- create schema private; private.is_admin() with the same body; policies now call private.is_admin();
 -- public.is_admin() dropped.
+
+-- 003: newer Supabase projects don't auto-grant table access to signed-in users. RLS still restricts rows.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.allowed_emails to authenticated;
+grant select, insert on public.usage_log to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
