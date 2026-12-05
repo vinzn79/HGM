@@ -20,7 +20,7 @@ A free, installable web app for tracking lab reports over the years: you upload 
 
 ### 1. Supabase
 1. Create the project (done by Claude in the new organization).
-2. **Add the Anthropic key:** Dashboard → Edge Functions → Secrets → add `ANTHROPIC_API_KEY` (from console.anthropic.com → API keys). Optional: `DAILY_LIMIT` (default 25) and `CLAUDE_MODEL` (default `claude-sonnet-5-5`).
+2. **Add the Anthropic key:** Dashboard → Edge Functions → Secrets → add `ANTHROPIC_API_KEY` (from console.anthropic.com → API keys). Optional: `DAILY_LIMIT` (default 25) and `CLAUDE_MODEL` (default `claude-haiku-5-5`, with `claude-sonnet-5-5` as automatic fallback when nothing is found).
 3. **Google sign-in:** Authentication → Sign In / Providers → Google → turn it on and paste the Client ID and Secret from step 2.
 4. **Redirect URLs:** Authentication → URL Configuration → Site URL = your GitHub Pages address; add the same address under Redirect URLs.
 

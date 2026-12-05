@@ -4,7 +4,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY");
-const MODEL = Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5";
+const MODEL = Deno.env.get("CLAUDE_MODEL") ?? "claude-haiku-5-5";
+// If the cheaper model finds nothing (e.g. a hard-to-read photo), try once more with the stronger one.
+const FALLBACK_MODEL = Deno.env.get("CLAUDE_FALLBACK_MODEL") ?? "claude-sonnet-5-5";
 const DAILY_LIMIT = Number(Deno.env.get("DAILY_LIMIT") ?? "25");
 const MAX_BYTES = 30 * 1024 * 1024;
 
@@ -105,29 +107,36 @@ ${known}`,
   });
 
   // --- ask Claude ---
-  const ai = await fetch("https://api.anthropic.com/v1/messages", {
+  const ask = (model: string) => fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
-      model: MODEL,
+      model,
       max_tokens: 8000,
       tools: [TOOL],
       tool_choice: { type: "tool", name: TOOL.name },
       messages: [{ role: "user", content }],
     }),
   });
-  if (!ai.ok) {
-    const t = await ai.text();
-    console.error("Anthropic error", ai.status, t.slice(0, 500));
-    const msg = ai.status === 401 ? "The AI key is invalid. Ask the app owner to check it."
-      : ai.status === 429 || ai.status === 529 ? "The AI service is busy. Please try again in a minute."
-      : ai.status === 400 && t.includes("credit") ? "The AI account has run out of credit. Ask the app owner to top up."
-      : "Could not read the report. Try a clearer photo or a PDF.";
-    return json({ error: msg }, 502);
+  const errMsg = (status: number, t: string) => status === 401 ? "The AI key is invalid. Ask the app owner to check it."
+    : status === 429 || status === 529 ? "The AI service is busy. Please try again in a minute."
+    : status === 400 && t.includes("credit") ? "The AI account has run out of credit. Ask the app owner to top up."
+    : "Could not read the report. Try a clearer photo or a PDF.";
+
+  let tool: { input?: { results?: unknown[] } } | undefined;
+  for (const model of MODEL === FALLBACK_MODEL ? [MODEL] : [MODEL, FALLBACK_MODEL]) {
+    const ai = await ask(model);
+    if (!ai.ok) {
+      const t = await ai.text();
+      console.error("Anthropic error", model, ai.status, t.slice(0, 500));
+      if (ai.status === 401 || ai.status === 429 || ai.status === 529 || t.includes("credit")) return json({ error: errMsg(ai.status, t) }, 502);
+      continue;
+    }
+    const out = await ai.json();
+    tool = (out.content ?? []).find((c: { type: string }) => c.type === "tool_use");
+    if (tool?.input?.results?.length) break;
   }
-  const out = await ai.json();
-  const tool = (out.content ?? []).find((c: { type: string }) => c.type === "tool_use");
-  if (!tool) return json({ error: "No results could be read from this report." }, 422);
+  if (!tool?.input?.results?.length) return json({ error: "No results could be read from this report. Try a clearer photo or a PDF." }, 422);
 
   await supa.from("usage_log").insert({ email });
   return json(tool.input);
