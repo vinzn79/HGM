@@ -200,6 +200,10 @@ function screenAdd() {
     <label class="drop"><input type="file" id="file" multiple accept=".pdf,.docx,.xlsx,.xls,.csv,image/*">
       <span>📎 Choose files or take a photo</span></label>
     <ul class="files">${fl}</ul>
+    <div class="tip"><b>📷 For accurate results, upload clear reports</b>
+      <ul><li>The original PDF from the lab works best.</li>
+      <li>For photos: good light, page flat, whole page in frame, no blur, glare or shadows.</li>
+      <li>Blurry, cropped or handwritten reports may be misread. Always check each value before saving.</li></ul></div>
     <h2>2. Report details</h2>
     <label>Whose report<select id="who">${people}</select></label>
     <label>Date of report (sample collection date)<input type="date" id="date" max="${today()}" value="${esc(d.date)}"></label>
